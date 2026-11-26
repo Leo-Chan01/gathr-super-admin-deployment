@@ -71,7 +71,8 @@ export const WithdrawalCard: React.FC<WithdrawalCardProps> = ({
         <div className={styles.detailRow}>
           <ShieldCheck className={styles.walletIcon} />
           <span className={styles.walletText}>
-            {item.walletType} · {item.campaignName}
+            {item.walletType}
+            {item.campaignName && ` · ${item.campaignName}`}
           </span>
         </div>
       </div>

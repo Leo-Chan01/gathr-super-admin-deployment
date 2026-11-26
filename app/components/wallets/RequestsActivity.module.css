@@ -28,8 +28,9 @@
 
 .tabs {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
-  gap: 28px;
+  gap: 8px 28px;
 }
 
 .tab {
@@ -288,5 +289,173 @@
 @media (min-width: 1180px) {
   .requestGrid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* ---- Live data: filters, rows and pills ---- */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.chip {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid #e6e6e6;
+  background: #ffffff;
+  color: #6b7280;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.chip:hover {
+  background: #fafafa;
+}
+
+.chipActive,
+.chipActive:hover {
+  background: #1a1a1a;
+  border-color: #1a1a1a;
+  color: #ffffff;
+}
+
+.searchField {
+  height: 36px;
+  min-width: 220px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid #e6e6e6;
+  background: #ffffff;
+  font: inherit;
+  font-size: 13px;
+  color: #1a1a1a;
+}
+
+.searchField:focus {
+  outline: none;
+  border-color: #fd5e53;
+}
+
+.rowMain {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.rowMeta {
+  font-size: 12px;
+  color: #9aa0a6;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rowRight {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.amountBlock {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.neutral {
+  color: #1a1a1a;
+}
+
+.failed {
+  color: #9aa0a6;
+  text-decoration: line-through;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.pillOk {
+  background: #ecfdf3;
+  color: #047857;
+}
+
+.pillWarn {
+  background: #fff7ed;
+  color: #c2410c;
+}
+
+.pillBad {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.pillMuted {
+  background: #f3f4f6;
+  color: #4b5563;
+}
+
+.rowAction {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid #fca5a5;
+  background: #ffffff;
+  color: #e11d48;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.rowAction:hover {
+  background: #fff5f5;
+}
+
+.rowActionUnlock {
+  border-color: #bbf7d0;
+  color: #047857;
+}
+
+.rowActionUnlock:hover {
+  background: #f0fdf4;
+}
+
+.rowAvatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+@media (max-width: 720px) {
+  .searchField {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .row {
+    flex-wrap: wrap;
   }
 }

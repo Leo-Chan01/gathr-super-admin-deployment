@@ -21,11 +21,12 @@ import type {
   Raw,
   ReportStatus,
   UserStatus,
+  WithdrawalStatus,
 } from "./types";
 
 // ---- Primitive helpers -----------------------------------------------------
 
-const isObject = (value: unknown): value is Raw =>
+export const isObject = (value: unknown): value is Raw =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 const at = (source: unknown, path: string): unknown =>
@@ -71,7 +72,10 @@ export const num = (
 };
 
 /** Avatar/image fields are typed `object` in UserResponseDto; accept string or `{ url }`. */
-const image = (source: unknown, ...paths: string[]): string | undefined => {
+export const image = (
+  source: unknown,
+  ...paths: string[]
+): string | undefined => {
   for (const path of paths) {
     const value = at(source, path);
     if (typeof value === "string" && value) return value;
@@ -92,7 +96,7 @@ const image = (source: unknown, ...paths: string[]): string | undefined => {
  * profile's `logoUrl` (the same fallback GathrAuthorDto documents for
  * CHARITY/COMPANY accounts).
  */
-const avatarOf = (user: unknown): string | undefined =>
+export const avatarOf = (user: unknown): string | undefined =>
   image(user, "avatar", "avatarUrl", "profileImage", "businessProfile.logoUrl");
 
 // ---- Formatting ------------------------------------------------------------
@@ -152,7 +156,7 @@ const formatChange = (value: number | undefined) =>
     ? undefined
     : `${value > 0 ? "+" : ""}${value.toFixed(2)}%`;
 
-const humanize = (value: string | undefined) =>
+export const humanize = (value: string | undefined) =>
   value
     ? value
         .toLowerCase()
@@ -594,36 +598,30 @@ export const toKycItem = (raw: Raw): KYCItem => {
 
 // ---- Withdrawals -----------------------------------------------------------
 
+// Shape of GET /admin/withdrawals and /admin/withdrawals/{id} (a payout row):
+// { id, requestedById, walletId, amount, fee, netAmount (decimal strings),
+//   currency, status, bankName, bankAccountNumber, bankAccountName, bankCode,
+//   paymentProvider, paymentReference (null until processed),
+//   paymentMetadata: { feeBearer, percentage }, rejectionReason, processedAt,
+//   createdAt, wallet: { id, user: User | null } }
+// `wallet.user` is null for non-personal (community/campaign) wallets.
+
 export const toWithdrawalItem = (raw: Raw): WithdrawalItem => {
-  const user = pick(raw, "user", "wallet.user", "requester") ?? {};
-  const currency = str(raw, "currency", "wallet.currency") ?? "USD";
-  const account = str(
-    raw,
-    "accountNumber",
-    "bankAccount.accountNumber",
-    "bank.accountNumber",
-    "payoutAccount.accountNumber",
-  );
-  const gathr = pick(raw, "gathr", "campaign", "wallet.gathr");
+  const owner = pick(raw, "wallet.user");
+  const user = owner ?? {};
+  const currency = str(raw, "currency") ?? "NGN";
+  const account = str(raw, "bankAccountNumber");
+  const gathr = pick(raw, "wallet.gathr", "wallet.campaign");
   return {
     id: str(raw, "id") ?? "",
     name: userName(user),
     category: categoryFromUserType(str(user, "userType")),
-    timeAgo: timeAgo(str(raw, "createdAt", "requestedAt")),
+    timeAgo: timeAgo(str(raw, "createdAt")),
     amount: formatMoney(num(raw, "amount"), currency),
-    bankName:
-      str(
-        raw,
-        "bankName",
-        "bankAccount.bankName",
-        "bank.name",
-        "payoutAccount.bankName",
-      ) ?? "Bank",
+    bankName: str(raw, "bankName") ?? "Bank",
     accountLast4: account ? account.slice(-4) : "••••",
-    walletType: str(gathr, "title")
-      ? "Campaign wallet"
-      : humanize(str(raw, "walletType", "wallet.type")) || "Personal wallet",
-    campaignName: str(gathr, "title", "name") ?? humanize(str(raw, "status")),
+    walletType: owner ? "Personal wallet" : "Community or campaign wallet",
+    campaignName: str(gathr, "title", "name") ?? "",
     avatarUrl: avatarOf(user),
     thumbnailUrl: image(gathr, "coverImage", "image", "images", "media"),
     status: str(raw, "status"),
@@ -633,38 +631,80 @@ export const toWithdrawalItem = (raw: Raw): WithdrawalItem => {
 export interface WithdrawalDetail {
   item: WithdrawalItem;
   rows: { label: string; value: string }[];
+  /** Raw payout status, which decides the drawer's actions. */
+  status: WithdrawalStatus | "";
+  /** What the recipient receives, formatted. */
+  netAmount: string;
+  /** "Account name · Bank · Number", for the approval confirmation. */
+  bankLine: string;
+  /** Set when `wallet.user` is null, so the requester must be looked up. */
+  requesterId?: string;
 }
 
 export const toWithdrawalDetail = (raw: Raw): WithdrawalDetail => {
   const item = toWithdrawalItem(raw);
+  const currency = str(raw, "currency") ?? "NGN";
+  const money = (key: string) => formatMoney(num(raw, key), currency);
+  const rate = str(raw, "paymentMetadata.percentage");
+  const bearer = str(raw, "paymentMetadata.feeBearer");
+  const feeNote = [
+    rate && `${rate}%`,
+    bearer && `paid by ${bearer === "PLATFORM" ? "platform" : "recipient"}`,
+  ]
+    .filter(Boolean)
+    .join(", ");
+  const bankCode = str(raw, "bankCode");
+  const paymentReference = str(raw, "paymentReference");
+  const processedAt = str(raw, "processedAt");
+
   const rows: WithdrawalDetail["rows"] = [
     { label: "Amount", value: item.amount },
+    {
+      label: "Fee",
+      value: feeNote ? `${money("fee")} (${feeNote})` : money("fee"),
+    },
+    { label: "Net payout", value: money("netAmount") },
     { label: "Status", value: humanize(str(raw, "status")) || "—" },
-    { label: "Bank", value: `${item.bankName} • ${item.accountLast4}` },
     {
-      label: "Account name",
-      value:
-        str(
-          raw,
-          "accountName",
-          "bankAccount.accountName",
-          "payoutAccount.accountName",
-        ) ?? "—",
+      label: "Bank",
+      value: bankCode ? `${item.bankName} (${bankCode})` : item.bankName,
     },
+    // Full number: the admin verifies it before approving.
+    { label: "Account number", value: str(raw, "bankAccountNumber") ?? "—" },
+    { label: "Account name", value: str(raw, "bankAccountName") ?? "—" },
+    { label: "Provider", value: humanize(str(raw, "paymentProvider")) || "—" },
     { label: "Wallet", value: item.walletType },
-    { label: "Campaign", value: item.campaignName || "—" },
-    {
-      label: "Requested",
-      value: shortDate(str(raw, "createdAt", "requestedAt")),
-    },
-    {
-      label: "Reference",
-      value: str(raw, "reference", "transactionReference", "id") ?? "—",
-    },
+    ...(item.campaignName
+      ? [{ label: "Campaign", value: item.campaignName }]
+      : []),
+    { label: "Requested", value: shortDate(str(raw, "createdAt")) },
+    ...(processedAt
+      ? [{ label: "Processed", value: shortDate(processedAt) }]
+      : []),
+    ...(paymentReference
+      ? [{ label: "Payment reference", value: paymentReference }]
+      : []),
+    { label: "Request ID", value: String(item.id) || "—" },
   ];
-  const reason = str(raw, "rejectionReason", "failureReason", "reason");
-  if (reason) rows.push({ label: "Reason", value: reason });
-  return { item, rows };
+  const reason = str(raw, "rejectionReason");
+  if (reason) rows.push({ label: "Rejection reason", value: reason });
+
+  return {
+    item,
+    rows,
+    status: (str(raw, "status")?.toUpperCase() ?? "") as WithdrawalStatus | "",
+    netAmount: money("netAmount"),
+    bankLine: [
+      str(raw, "bankAccountName"),
+      item.bankName,
+      str(raw, "bankAccountNumber"),
+    ]
+      .filter(Boolean)
+      .join(" · "),
+    requesterId: pick(raw, "wallet.user")
+      ? undefined
+      : str(raw, "requestedById"),
+  };
 };
 
 // ---- Reports ---------------------------------------------------------------

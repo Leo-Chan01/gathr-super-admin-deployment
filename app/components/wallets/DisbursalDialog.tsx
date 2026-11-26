@@ -1,80 +1,31 @@
 "use client";
 
-import React, { useEffect, useId, useRef, useState } from "react";
+import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Image from "next/image";
-import { AlertTriangle, ChevronDown, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, X } from "lucide-react";
 import styles from "./DisbursalDialog.module.css";
-import { imageSrc } from "../../lib/imageSrc";
+import UserAvatar from "../common/UserAvatar";
+import {
+  createDisbursal,
+  finalizePayoutOtp,
+  listBanks,
+  listWalletAccounts,
+  resolveBankAccount,
+} from "../../lib/api/wallet";
+import {
+  needsOtp,
+  resolvedAccountName,
+  toBanks,
+  toWalletAccount,
+  type Bank,
+  type WalletAccount,
+} from "../../lib/api/walletAdapters";
+import { str } from "../../lib/api/adapters";
+import { errorMessage } from "../../lib/api/client";
+import { useResource } from "../../lib/hooks/useResource";
 
-type Step = "choose" | "send" | "amount" | "success";
-
-interface Recipient {
-  id: string;
-  name: string;
-  avatar: string;
-}
-
-const BALANCE = 9_008_965.09;
-const BANKS = [
-  "Wema Bank",
-  "GTBank",
-  "Access Bank",
-  "Zenith Bank",
-  "First Bank",
-  "UBA",
-];
-
-const RECIPIENTS: Recipient[] = [
-  {
-    id: "sylvester",
-    name: "Sylvester Matthew John",
-    avatar:
-      "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=96&auto=format&fit=crop&q=80",
-  },
-  {
-    id: "miya",
-    name: "Miya Das",
-    avatar:
-      "https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=96&auto=format&fit=crop&q=80",
-  },
-  {
-    id: "shreya",
-    name: "Shreya Pandal",
-    avatar:
-      "https://images.unsplash.com/photo-1438761681033-6461ffad8d80?w=96&auto=format&fit=crop&q=80",
-  },
-  {
-    id: "sunny",
-    name: "Sunny Marsha",
-    avatar:
-      "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=96&auto=format&fit=crop&q=80",
-  },
-  {
-    id: "neha",
-    name: "Neha Gupta",
-    avatar:
-      "https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=96&auto=format&fit=crop&q=80",
-  },
-  {
-    id: "daisy",
-    name: "Daisy Mores",
-    avatar:
-      "https://images.unsplash.com/photo-1531123897727-8f129e1688ce?w=96&auto=format&fit=crop&q=80",
-  },
-  {
-    id: "loid",
-    name: "Loid Fernandes",
-    avatar:
-      "https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?w=96&auto=format&fit=crop&q=80",
-  },
-  {
-    id: "fatima",
-    name: "Fatima Shaik",
-    avatar:
-      "https://images.unsplash.com/photo-1524504388940-b1c1722653e1?w=96&auto=format&fit=crop&q=80",
-  },
-];
+type Step = "choose" | "send" | "amount" | "otp" | "success";
 
 const formatMoney = (cents: number) =>
   (cents / 100).toLocaleString("en-US", {
@@ -82,60 +33,113 @@ const formatMoney = (cents: number) =>
     maximumFractionDigits: 2,
   });
 
+const symbolFor = (currency: string) =>
+  ({ NGN: "₦", USD: "$", GBP: "£", EUR: "€" })[currency] ?? `${currency} `;
+
+const newKey = () =>
+  typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+
 interface DisbursalDialogProps {
   open: boolean;
   onClose: () => void;
+  /** Called after a disbursal is created, so totals can refresh. */
+  onSent?: () => void;
 }
 
 export const DisbursalDialog: React.FC<DisbursalDialogProps> = ({
   open,
   onClose,
+  onSent,
 }) => {
   const titleId = useId();
   const contentRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
-  const accountRef = useRef<HTMLInputElement>(null);
+  const bankRef = useRef<HTMLInputElement>(null);
   const amountRef = useRef<HTMLInputElement>(null);
+  const otpRef = useRef<HTMLInputElement>(null);
   const [rendered, setRendered] = useState(open);
   const [step, setStep] = useState<Step>("choose");
   const [shellHeight, setShellHeight] = useState<number | null>(null);
   const [query, setQuery] = useState("");
-  const [recipient, setRecipient] = useState<Recipient | null>(null);
-  const [bank, setBank] = useState("");
+  const [search, setSearch] = useState("");
+  const [wallet, setWallet] = useState<WalletAccount | null>(null);
+  const [bankQuery, setBankQuery] = useState("");
+  const [bank, setBank] = useState<Bank | null>(null);
   const [bankOpen, setBankOpen] = useState(false);
   const [account, setAccount] = useState("");
-  const [accountError, setAccountError] = useState(false);
-  const [amountCents, setAmountCents] = useState(0);
-  const [amountError, setAmountError] = useState(false);
-  const [searching, setSearching] = useState(false);
-  const [settledQuery, setSettledQuery] = useState("");
+  const [accountName, setAccountName] = useState("");
+  const [accountError, setAccountError] = useState<string | null>(null);
   const [accountChecking, setAccountChecking] = useState(false);
+  const [amountCents, setAmountCents] = useState(0);
+  const [amountError, setAmountError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
-  const searchTimer = useRef<number | null>(null);
+  const [payoutId, setPayoutId] = useState<string | null>(null);
+  const [otp, setOtp] = useState("");
+  const [otpError, setOtpError] = useState<string | null>(null);
+  /** Reused while the same transfer is retried, so it isn't sent twice. */
+  const idempotencyKey = useRef(newKey());
   const actionToken = useRef(0);
 
   if (open && !rendered) setRendered(true);
 
+  // Debounce the wallet search.
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSearch(query.trim()), 350);
+    return () => window.clearTimeout(timer);
+  }, [query]);
+
+  const wallets = useResource(
+    async (signal) =>
+      rendered && search
+        ? (
+            await listWalletAccounts({ search, limit: 8 }, { signal })
+          ).items.map(toWalletAccount)
+        : [],
+    [rendered, search],
+  );
+
+  // Bank list loads once, when the bank step is first reached.
+  const needBanks = rendered && step !== "choose";
+  const banks = useResource(
+    async (signal) => (needBanks ? toBanks(await listBanks({ signal })) : []),
+    [needBanks],
+  );
+  const bankMatches = useMemo(() => {
+    const term = bankQuery.trim().toLowerCase();
+    const list = banks.data ?? [];
+    return (
+      term
+        ? list.filter((item) => item.name.toLowerCase().includes(term))
+        : list
+    ).slice(0, 50);
+  }, [banks.data, bankQuery]);
+
   useEffect(() => {
     if (open || !rendered) return;
     actionToken.current += 1;
-    if (searchTimer.current) window.clearTimeout(searchTimer.current);
     const timer = window.setTimeout(() => {
       setRendered(false);
       setStep("choose");
       setQuery("");
-      setRecipient(null);
-      setBank("");
+      setSearch("");
+      setWallet(null);
+      setBankQuery("");
+      setBank(null);
       setBankOpen(false);
       setAccount("");
-      setAccountError(false);
-      setAmountCents(0);
-      setAmountError(false);
-      setSearching(false);
-      setSettledQuery("");
+      setAccountName("");
+      setAccountError(null);
       setAccountChecking(false);
+      setAmountCents(0);
+      setAmountError(null);
       setSending(false);
+      setPayoutId(null);
+      setOtp("");
+      setOtpError(null);
       setShellHeight(null);
+      idempotencyKey.current = newKey();
     }, 280);
     return () => window.clearTimeout(timer);
   }, [open, rendered]);
@@ -143,18 +147,19 @@ export const DisbursalDialog: React.FC<DisbursalDialogProps> = ({
   useEffect(() => {
     if (!rendered) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape" && !sending) onClose();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [rendered, onClose]);
+  }, [rendered, sending, onClose]);
 
   useEffect(() => {
     if (!open) return;
     const frame = window.requestAnimationFrame(() => {
       if (step === "choose") searchRef.current?.focus();
-      if (step === "send") accountRef.current?.focus();
+      if (step === "send") bankRef.current?.focus();
       if (step === "amount") amountRef.current?.focus();
+      if (step === "otp") otpRef.current?.focus();
     });
     return () => window.cancelAnimationFrame(frame);
   }, [open, step]);
@@ -178,86 +183,131 @@ export const DisbursalDialog: React.FC<DisbursalDialogProps> = ({
   if (!rendered || typeof document === "undefined") return null;
 
   const closing = !open;
-  const matches =
-    settledQuery && !searching
-      ? RECIPIENTS.filter((person) =>
-          person.name.toLowerCase().includes(settledQuery.toLowerCase()),
-        )
-      : [];
-
-  const onSearch = (value: string) => {
-    setQuery(value);
-    if (searchTimer.current) window.clearTimeout(searchTimer.current);
-    const trimmed = value.trim();
-    if (!trimmed) {
-      setSearching(false);
-      setSettledQuery("");
-      return;
-    }
-    setSearching(true);
-    setSettledQuery("");
-    searchTimer.current = window.setTimeout(() => {
-      setSearching(false);
-      setSettledQuery(trimmed);
-    }, 700);
-  };
+  const currency = wallet?.currency ?? "NGN";
+  const symbol = symbolFor(currency);
+  const balanceCents =
+    wallet?.balance !== undefined ? Math.round(wallet.balance * 100) : null;
+  const searching = query.trim() !== search || wallets.loading;
 
   const go = (next: Step) => {
     setBankOpen(false);
     setStep(next);
   };
 
-  const selectRecipient = (person: Recipient) => {
-    setRecipient(person);
-    setBank("");
-    setAccount("");
-    setAccountError(false);
+  /** Any change to who/where/how much makes this a new transfer. */
+  const freshTransfer = () => {
+    idempotencyKey.current = newKey();
+  };
+
+  const selectWallet = (next: WalletAccount) => {
+    if (next.isLocked) return;
+    setWallet(next);
     setAmountCents(0);
-    setAmountError(false);
+    setAmountError(null);
+    freshTransfer();
     go("send");
   };
 
-  const submitAccount = () => {
-    if (accountChecking) return;
-    const digits = account.replace(/\D/g, "");
-    const bankName = bank;
-    const token = actionToken.current + 1;
-    actionToken.current = token;
-    setAccountChecking(true);
-    setAccountError(false);
-    window.setTimeout(() => {
-      if (token !== actionToken.current) return;
-      setAccountChecking(false);
-      if (!bankName || digits.length < 10) {
-        setAccountError(true);
-        return;
-      }
-      go("amount");
-    }, 1100);
+  const selectBank = (next: Bank) => {
+    setBank(next);
+    setBankQuery(next.name);
+    setBankOpen(false);
+    setAccountName("");
+    setAccountError(null);
+    freshTransfer();
   };
 
-  const submitAmount = () => {
-    if (sending) return;
-    const balanceCents = Math.round(BALANCE * 100);
-    if (amountCents <= 0 || amountCents > balanceCents) {
-      setAmountError(true);
+  const submitAccount = async () => {
+    if (accountChecking) return;
+    if (accountName) {
+      go("amount");
+      return;
+    }
+    if (!bank) {
+      setAccountError("Choose a bank from the list");
+      return;
+    }
+    if (account.length !== 10) {
+      setAccountError("Enter the 10-digit account number");
       return;
     }
     const token = actionToken.current + 1;
     actionToken.current = token;
-    setAmountError(false);
-    setSending(true);
-    window.setTimeout(() => {
+    setAccountChecking(true);
+    setAccountError(null);
+    try {
+      const resolved = await resolveBankAccount(bank.code, account);
       if (token !== actionToken.current) return;
-      setSending(false);
+      const name = resolvedAccountName(resolved);
+      if (!name) throw new Error("Bank account not found");
+      setAccountName(name);
+    } catch (err) {
+      if (token !== actionToken.current) return;
+      setAccountError(errorMessage(err) || "Bank account not found");
+    } finally {
+      if (token === actionToken.current) setAccountChecking(false);
+    }
+  };
+
+  const submitAmount = async () => {
+    if (sending || !wallet || !bank || !accountName) return;
+    if (amountCents <= 0) {
+      setAmountError("Enter an amount");
+      return;
+    }
+    if (balanceCents !== null && amountCents > balanceCents) {
+      setAmountError("Amount exceeds the wallet balance");
+      return;
+    }
+    const token = actionToken.current + 1;
+    actionToken.current = token;
+    setAmountError(null);
+    setSending(true);
+    try {
+      const result = await createDisbursal({
+        walletId: wallet.id,
+        communityId: wallet.communityId,
+        idempotencyKey: idempotencyKey.current,
+        amount: amountCents / 100,
+        currency,
+        bankName: bank.name,
+        bankCode: bank.code,
+        bankAccountNumber: account,
+        bankAccountName: accountName,
+        paymentProvider: "PAYSTACK",
+      });
+      if (token !== actionToken.current) return;
+      onSent?.();
+      const id = str(result, "id", "payout.id", "payoutId");
+      setPayoutId(id ?? null);
+      go(needsOtp(result) && id ? "otp" : "success");
+    } catch (err) {
+      if (token !== actionToken.current) return;
+      setAmountError(errorMessage(err));
+    } finally {
+      if (token === actionToken.current) setSending(false);
+    }
+  };
+
+  const submitOtp = async () => {
+    if (sending || !payoutId || otp.length < 4) return;
+    setSending(true);
+    setOtpError(null);
+    try {
+      await finalizePayoutOtp(payoutId, otp);
       go("success");
-    }, 1400);
+    } catch (err) {
+      setOtpError(errorMessage(err));
+    } finally {
+      setSending(false);
+    }
   };
 
   const onAmountKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
     if (event.key >= "0" && event.key <= "9") {
       event.preventDefault();
-      setAmountError(false);
+      setAmountError(null);
+      freshTransfer();
       setAmountCents((current) =>
         Math.min(current * 10 + Number(event.key), 999_999_999_99),
       );
@@ -265,20 +315,21 @@ export const DisbursalDialog: React.FC<DisbursalDialogProps> = ({
     }
     if (event.key === "Backspace") {
       event.preventDefault();
-      setAmountError(false);
+      setAmountError(null);
+      freshTransfer();
       setAmountCents((current) => Math.floor(current / 10));
       return;
     }
     if (event.key === "Enter") submitAmount();
   };
 
-  const firstName = recipient?.name.split(" ")[0] ?? "Their";
+  const recipientFirstName = accountName.split(" ")[0] || "The recipient";
 
   return createPortal(
     <div
       className={`${styles.overlay} ${closing ? styles.overlayOut : styles.overlayIn}`}
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
+        if (event.target === event.currentTarget && !sending) onClose();
       }}
     >
       <div
@@ -308,22 +359,22 @@ export const DisbursalDialog: React.FC<DisbursalDialogProps> = ({
                 className={styles.personArt}
               />
               <h2 id={titleId} className={styles.title}>
-                Choose recipient
+                Choose source wallet
               </h2>
               <p className={styles.subtitle}>
-                Search for the recipient you wish to send money to by entering
-                their name
+                Search for the wallet the money comes out of, by owner, campaign
+                or community name
               </p>
               <input
                 ref={searchRef}
                 className={styles.search}
                 value={query}
-                placeholder=""
-                aria-label="Search recipients"
-                onChange={(event) => onSearch(event.target.value)}
+                aria-label="Search wallets"
+                onChange={(event) => setQuery(event.target.value)}
                 onKeyDown={(event) => {
-                  if (event.key === "Enter" && !searching && matches[0])
-                    selectRecipient(matches[0]);
+                  const first = wallets.data?.find((item) => !item.isLocked);
+                  if (event.key === "Enter" && !searching && first)
+                    selectWallet(first);
                 }}
               />
               {query.trim() && searching && (
@@ -332,7 +383,7 @@ export const DisbursalDialog: React.FC<DisbursalDialogProps> = ({
                   aria-busy="true"
                   aria-live="polite"
                 >
-                  <p className={styles.loadingLabel}>Searching recipients</p>
+                  <p className={styles.loadingLabel}>Searching wallets</p>
                   {[0, 1, 2].map((item) => (
                     <div key={item} className={styles.skeletonRow}>
                       <span className={styles.skeletonAvatar} />
@@ -347,26 +398,42 @@ export const DisbursalDialog: React.FC<DisbursalDialogProps> = ({
                   ))}
                 </div>
               )}
-              {query.trim() && !searching && settledQuery && (
+              {query.trim() && !searching && (
                 <ul className={styles.results}>
-                  {matches.length === 0 ? (
-                    <li className={styles.emptyResult}>No recipients found</li>
+                  {wallets.error ? (
+                    <li className={styles.emptyResult}>{wallets.error}</li>
+                  ) : !wallets.data?.length ? (
+                    <li className={styles.emptyResult}>No wallets found</li>
                   ) : (
-                    matches.map((person) => (
-                      <li key={person.id}>
+                    wallets.data.map((item) => (
+                      <li key={item.id}>
                         <button
                           type="button"
                           className={styles.result}
-                          onClick={() => selectRecipient(person)}
+                          onClick={() => selectWallet(item)}
+                          disabled={item.isLocked}
+                          title={
+                            item.isLocked ? "This wallet is frozen" : undefined
+                          }
                         >
-                          <Image
-                            src={imageSrc(person.avatar)}
-                            alt=""
-                            width={32}
-                            height={32}
-                            className={styles.resultAvatar}
+                          <UserAvatar
+                            src={item.avatarUrl}
+                            imageClassName={styles.resultAvatar}
+                            fallback={
+                              <span className={styles.resultAvatarEmpty} />
+                            }
                           />
-                          <span>{person.name}</span>
+                          <span className={styles.resultText}>
+                            <span>{item.ownerName}</span>
+                            <span className={styles.resultMeta}>
+                              {item.kind} wallet ·{" "}
+                              {item.isLocked
+                                ? "Frozen"
+                                : `${symbolFor(item.currency)}${formatMoney(
+                                    Math.round((item.balance ?? 0) * 100),
+                                  )}`}
+                            </span>
+                          </span>
                         </button>
                       </li>
                     ))
@@ -379,7 +446,7 @@ export const DisbursalDialog: React.FC<DisbursalDialogProps> = ({
             </div>
           )}
 
-          {step === "send" && recipient && (
+          {step === "send" && wallet && (
             <div className={styles.step}>
               <Image
                 src="/images/PaperPlane-Illustration.png"
@@ -389,21 +456,21 @@ export const DisbursalDialog: React.FC<DisbursalDialogProps> = ({
                 className={styles.planeArt}
               />
               <h2 id={titleId} className={styles.title}>
-                Send to
+                Send from
               </h2>
               <div className={styles.recipient}>
-                <Image
-                  src={imageSrc(recipient.avatar)}
-                  alt=""
-                  width={28}
-                  height={28}
-                  className={styles.recipientAvatar}
+                <UserAvatar
+                  src={wallet.avatarUrl}
+                  imageClassName={styles.recipientAvatar}
+                  fallback={<span className={styles.recipientAvatarEmpty} />}
                 />
-                <span>{recipient.name}</span>
+                <span>
+                  {wallet.ownerName} · {wallet.kind}
+                </span>
               </div>
               <p className={styles.subtitle}>
-                Enter the bank account details of the recipient to initiate your
-                money transfer.
+                Enter the bank account to send to. We check the account name
+                with the bank before you continue.
               </p>
               <div className={styles.formCard}>
                 <label
@@ -413,40 +480,61 @@ export const DisbursalDialog: React.FC<DisbursalDialogProps> = ({
                   Bank name
                 </label>
                 <div className={styles.bankField}>
-                  <button
+                  <input
                     id={`${titleId}-bank`}
-                    type="button"
-                    className={styles.fieldButton}
-                    aria-expanded={bankOpen}
+                    ref={bankRef}
+                    className={styles.fieldInput}
+                    role="combobox"
+                    aria-controls={`${titleId}-banks`}
+                    aria-expanded={bankOpen && !bank}
+                    aria-autocomplete="list"
+                    autoComplete="off"
+                    placeholder={
+                      banks.loading ? "Loading banks…" : "Search banks"
+                    }
+                    value={bankQuery}
                     disabled={accountChecking}
-                    onClick={() => setBankOpen((current) => !current)}
-                  >
-                    <span
-                      className={
-                        bank ? styles.fieldValue : styles.fieldPlaceholder
+                    onFocus={() => setBankOpen(true)}
+                    onChange={(event) => {
+                      setBankQuery(event.target.value);
+                      setBank(null);
+                      setAccountName("");
+                      setBankOpen(true);
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" && bankMatches[0]) {
+                        event.preventDefault();
+                        selectBank(bankMatches[0]);
                       }
+                    }}
+                  />
+                  {bankOpen && !bank && (
+                    <ul
+                      id={`${titleId}-banks`}
+                      className={styles.bankMenu}
+                      role="listbox"
                     >
-                      {bank}
-                    </span>
-                    <ChevronDown className={styles.fieldChevron} />
-                  </button>
-                  {bankOpen && (
-                    <ul className={styles.bankMenu}>
-                      {BANKS.map((name) => (
-                        <li key={name}>
-                          <button
-                            type="button"
-                            className={`${styles.bankOption} ${name === bank ? styles.bankOptionActive : ""}`}
-                            onClick={() => {
-                              setBank(name);
-                              setBankOpen(false);
-                              setAccountError(false);
-                            }}
-                          >
-                            {name}
-                          </button>
+                      {banks.error ? (
+                        <li className={styles.emptyResult}>{banks.error}</li>
+                      ) : bankMatches.length === 0 ? (
+                        <li className={styles.emptyResult}>
+                          {banks.loading
+                            ? "Loading banks…"
+                            : "No matching bank"}
                         </li>
-                      ))}
+                      ) : (
+                        bankMatches.map((item) => (
+                          <li key={item.code}>
+                            <button
+                              type="button"
+                              className={styles.bankOption}
+                              onClick={() => selectBank(item)}
+                            >
+                              {item.name}
+                            </button>
+                          </li>
+                        ))
+                      )}
                     </ul>
                   )}
                 </div>
@@ -458,7 +546,6 @@ export const DisbursalDialog: React.FC<DisbursalDialogProps> = ({
                 </label>
                 <input
                   id={`${titleId}-account`}
-                  ref={accountRef}
                   className={styles.fieldInput}
                   inputMode="numeric"
                   value={account}
@@ -467,17 +554,25 @@ export const DisbursalDialog: React.FC<DisbursalDialogProps> = ({
                     setAccount(
                       event.target.value.replace(/[^\d]/g, "").slice(0, 10),
                     );
-                    setAccountError(false);
+                    setAccountName("");
+                    setAccountError(null);
+                    freshTransfer();
                   }}
                   onKeyDown={(event) => {
                     if (event.key === "Enter") submitAccount();
                   }}
                 />
+                {accountName && (
+                  <p className={styles.resolved}>
+                    <CheckCircle2 className={styles.resolvedIcon} />
+                    {accountName}
+                  </p>
+                )}
               </div>
               {accountError && (
                 <p className={styles.formError} role="alert">
                   <AlertTriangle className={styles.errorIcon} />
-                  Bank account not found
+                  {accountError}
                 </p>
               )}
               <button
@@ -489,7 +584,19 @@ export const DisbursalDialog: React.FC<DisbursalDialogProps> = ({
                 {accountChecking && (
                   <span className={styles.spinner} aria-hidden="true" />
                 )}
-                {accountChecking ? "Checking account" : "Continue"}
+                {accountChecking
+                  ? "Checking account"
+                  : accountName
+                    ? "Continue"
+                    : "Verify account"}
+              </button>
+              <button
+                type="button"
+                className={styles.cancel}
+                onClick={() => go("choose")}
+                disabled={accountChecking}
+              >
+                Change wallet
               </button>
             </div>
           )}
@@ -507,10 +614,10 @@ export const DisbursalDialog: React.FC<DisbursalDialogProps> = ({
                 Enter amount
               </h2>
               <p className={styles.subtitle}>
-                How much are you trying to transfer? Type in an amount below
+                Sending to {accountName} · {bank?.name} · {account}
               </p>
               <label className={styles.amountRow}>
-                <span className={styles.dollar}>$</span>
+                <span className={styles.dollar}>{symbol}</span>
                 <input
                   ref={amountRef}
                   className={`${styles.amountField} ${amountCents === 0 ? styles.amountMuted : ""}`}
@@ -524,15 +631,16 @@ export const DisbursalDialog: React.FC<DisbursalDialogProps> = ({
                   onKeyDown={onAmountKeyDown}
                 />
               </label>
-              <p className={styles.balance}>
-                Balance: ${formatMoney(Math.round(BALANCE * 100))}
-              </p>
+              {balanceCents !== null && (
+                <p className={styles.balance}>
+                  Wallet balance: {symbol}
+                  {formatMoney(balanceCents)}
+                </p>
+              )}
               {amountError && (
                 <p className={styles.formError} role="alert">
                   <AlertTriangle className={styles.errorIcon} />
-                  {amountCents <= 0
-                    ? "Enter an amount"
-                    : "Amount exceeds balance"}
+                  {amountError}
                 </p>
               )}
               <button
@@ -544,15 +652,68 @@ export const DisbursalDialog: React.FC<DisbursalDialogProps> = ({
                 {sending && (
                   <span className={styles.spinner} aria-hidden="true" />
                 )}
-                {sending ? "Sending transfer" : "Continue"}
+                {sending ? "Sending transfer" : "Send"}
               </button>
               <button
                 type="button"
                 className={styles.cancel}
-                onClick={() => go("choose")}
+                onClick={() => go("send")}
                 disabled={sending}
               >
-                Change recipient
+                Change account
+              </button>
+            </div>
+          )}
+
+          {step === "otp" && (
+            <div className={styles.step}>
+              <h2 id={titleId} className={styles.title}>
+                Enter transfer OTP
+              </h2>
+              <p className={styles.subtitle}>
+                Paystack is holding this transfer until you enter the one-time
+                code sent to the business account owner.
+              </p>
+              <input
+                ref={otpRef}
+                className={`${styles.fieldInput} ${styles.otpField}`}
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                aria-label="Transfer OTP"
+                maxLength={8}
+                value={otp}
+                onChange={(event) => {
+                  setOtp(event.target.value.replace(/\D/g, ""));
+                  setOtpError(null);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") submitOtp();
+                }}
+              />
+              {otpError && (
+                <p className={styles.formError} role="alert">
+                  <AlertTriangle className={styles.errorIcon} />
+                  {otpError}
+                </p>
+              )}
+              <button
+                type="button"
+                className={styles.continue}
+                onClick={submitOtp}
+                disabled={sending || otp.length < 4}
+              >
+                {sending && (
+                  <span className={styles.spinner} aria-hidden="true" />
+                )}
+                {sending ? "Confirming" : "Confirm transfer"}
+              </button>
+              <button
+                type="button"
+                className={styles.cancel}
+                onClick={onClose}
+                disabled={sending}
+              >
+                Do this later
               </button>
             </div>
           )}
@@ -567,11 +728,11 @@ export const DisbursalDialog: React.FC<DisbursalDialogProps> = ({
                 className={styles.checkArt}
               />
               <h2 id={titleId} className={styles.title}>
-                Transaction successful
+                Transfer started
               </h2>
               <p className={styles.successCopy}>
-                {firstName}&apos;s funds are expected to arrive shortly, within
-                the next 5 minutes.
+                {recipientFirstName}&apos;s funds are on their way. Follow it
+                under Withdrawal requests → Processing.
               </p>
             </div>
           )}

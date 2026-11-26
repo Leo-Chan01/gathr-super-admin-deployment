@@ -329,6 +329,7 @@ export const AttentionNeeded: React.FC<AttentionNeededProps> = ({
       <WithdrawalDetailDrawer
         withdrawalId={withdrawalId}
         onClose={() => setWithdrawalId(null)}
+        onChanged={withdrawals.reload}
       />
     </div>
   );

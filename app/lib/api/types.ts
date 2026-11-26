@@ -165,3 +165,65 @@ export interface ReportsQuery extends PageQuery {
 export interface WithdrawalsQuery extends PageQuery {
   status?: WithdrawalStatus;
 }
+
+// ---- Admin wallet (spec) ---------------------------------------------------
+
+/** Shared query for /admin/wallet/* lists. Filters are free-form strings in the spec. */
+export interface WalletQuery extends PageQuery {
+  search?: string;
+  kind?: string;
+  state?: string;
+  provider?: string;
+  status?: string;
+  type?: string;
+  payoutStatus?: string;
+  /** ISO date (YYYY-MM-DD). */
+  from?: string;
+  to?: string;
+}
+
+export type FeeBearer = "RECIPIENT" | "PLATFORM";
+
+/** CommissionDto */
+export interface Commission {
+  percentage: number;
+  feeBearer: FeeBearer;
+}
+
+/** CreatePayoutDto — body of POST /wallet-payments/disbursals. */
+export interface DisbursalInput {
+  walletId?: string;
+  communityId?: string;
+  idempotencyKey: string;
+  amount: number;
+  currency?: string;
+  bankName: string;
+  bankCode?: string;
+  bankAccountNumber: string;
+  bankAccountName: string;
+  paymentProvider: "PAYSTACK" | "STRIPE";
+}
+
+export type DonationStatus =
+  "PENDING" | "COMPLETED" | "FAILED" | "REFUNDED" | "CANCELLED";
+
+// ---- Interests (spec) ------------------------------------------------------
+
+/** InterestResponseDto */
+export interface Interest {
+  id: string;
+  name: string;
+  slug: string;
+  description?: string | null;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** CreateInterestDto / UpdateInterestDto */
+export interface InterestInput {
+  name?: string;
+  slug?: string;
+  description?: string;
+  isActive?: boolean;
+}

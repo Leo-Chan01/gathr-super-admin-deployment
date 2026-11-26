@@ -4,11 +4,18 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Calendar, ChevronDown, Download, Plus } from "lucide-react";
 import { Liveline, type LivelinePoint } from "liveline";
 import DisbursalDialog from "./DisbursalDialog";
+import { ErrorState, InlineSpinner } from "../common/AsyncState";
+import { getWalletStatement, listWalletPayouts } from "../../lib/api/wallet";
+import { formatMoney, num, str } from "../../lib/api/adapters";
+import { errorMessage } from "../../lib/api/client";
+import type { Raw } from "../../lib/api/types";
+import { useResource } from "../../lib/hooks/useResource";
+import { daysAgo, downloadText, isoDay } from "../../lib/download";
 import styles from "./PayoutOverview.module.css";
 
 const RANGES = [
   { id: "7", label: "Last 7 days", days: 7 },
-  { id: "30", label: "Last 30 days", days: 29 },
+  { id: "30", label: "Last 30 days", days: 30 },
   { id: "90", label: "Last 90 days", days: 90 },
 ] as const;
 
@@ -16,51 +23,71 @@ type RangeId = (typeof RANGES)[number]["id"];
 type Metric = "amount" | "transactions" | null;
 
 const DAY_SECS = 60 * 60 * 24;
-const chartEndSecs = Math.floor(Date.now() / 1000);
+/** 100 is the API's max page size; 10 pages covers busy 90-day ranges. */
+const PAGE_LIMIT = 100;
+const MAX_PAGES = 10;
 
-const recentAmount = [
-  2.62, 2.65, 2.58, 2.52, 2.6, 2.72, 2.55, 2.48, 2.62, 2.84, 3.05, 3.28, 3.5,
-  3.68, 3.82, 3.9, 3.74, 3.55, 3.42, 3.34, 3.4, 3.58, 3.9, 4.35, 4.9, 5.4, 5.85,
-  6.2, 6.45, 6.6,
-];
+interface Series {
+  amount: LivelinePoint[];
+  transactions: LivelinePoint[];
+  currency: string;
+  /** True when the range had more payouts than we fetched. */
+  truncated: boolean;
+}
 
-const recentTransactions = [
-  2.05, 1.98, 1.88, 1.76, 1.66, 1.62, 1.7, 1.8, 1.9, 1.96, 2.02, 2.06, 2.1,
-  2.08, 2.04, 2.08, 2.12, 2.16, 2.18, 2.2, 2.22, 2.26, 2.3, 2.34, 2.38, 2.42,
-  2.46, 2.48, 2.5, 2.52,
-];
+const startOfDay = (date: Date) =>
+  Math.floor(
+    new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime() /
+      1000,
+  );
 
-const earlier = (
-  count: number,
-  start: number,
-  end: number,
-  amplitude: number,
-) =>
-  Array.from({ length: count }, (_, index) => {
-    const progress = index / Math.max(count - 1, 1);
-    return start + (end - start) * progress + Math.sin(index / 2.4) * amplitude;
-  });
+/** Completed payouts per day, from GET /admin/wallet/payouts. */
+const loadSeries = async (
+  days: number,
+  signal: AbortSignal,
+): Promise<Series> => {
+  const from = daysAgo(days - 1);
+  const rows: Raw[] = [];
+  let page = 1;
+  let hasNext = true;
+  while (hasNext && page <= MAX_PAGES) {
+    const result = await listWalletPayouts(
+      {
+        page,
+        limit: PAGE_LIMIT,
+        from: isoDay(from),
+        to: isoDay(new Date()),
+      },
+      { signal },
+    );
+    rows.push(...result.items);
+    hasNext = result.meta.hasNext;
+    page += 1;
+  }
 
-const amountSeries = [
-  ...earlier(60, 2.2, recentAmount[0], 0.22),
-  ...recentAmount,
-];
-const transactionSeries = [
-  ...earlier(60, 1.7, recentTransactions[0], 0.12),
-  ...recentTransactions,
-];
+  const first = startOfDay(from);
+  const amount = Array.from({ length: days }, () => 0);
+  const count = Array.from({ length: days }, () => 0);
+  let currency = "NGN";
+  for (const row of rows) {
+    if (str(row, "status")?.toUpperCase() !== "COMPLETED") continue;
+    const when = new Date(str(row, "processedAt", "createdAt") ?? "");
+    if (Number.isNaN(when.getTime())) continue;
+    const index = Math.round((startOfDay(when) - first) / DAY_SECS);
+    if (index < 0 || index >= days) continue;
+    amount[index] += num(row, "netAmount", "amount") ?? 0;
+    count[index] += 1;
+    currency = str(row, "currency") ?? currency;
+  }
 
-const toPoints = (values: number[]): LivelinePoint[] => {
-  const start = chartEndSecs - (values.length - 1) * DAY_SECS;
-  return values.map((value, index) => ({
-    time: start + index * DAY_SECS,
-    value,
-  }));
-};
-
-const formatMillions = (value: number) => {
-  if (value < 0.05) return "N0";
-  return `N${value.toFixed(1)}M`;
+  const toPoints = (values: number[]) =>
+    values.map((value, index) => ({ time: first + index * DAY_SECS, value }));
+  return {
+    amount: toPoints(amount),
+    transactions: toPoints(count),
+    currency,
+    truncated: hasNext,
+  };
 };
 
 export const PayoutOverview: React.FC = () => {
@@ -80,11 +107,16 @@ export const PayoutOverview: React.FC = () => {
   }, []);
 
   const range = RANGES.find((item) => item.id === rangeId) ?? RANGES[1];
-  const amount = amountSeries.slice(-range.days);
-  const transactions = transactionSeries.slice(-range.days);
+  const series = useResource(
+    (signal) => loadSeries(range.days, signal),
+    [range.days],
+  );
+  const [downloading, setDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+
   const chart = useMemo(() => {
-    const amountPoints = toPoints(amount);
-    const transactionPoints = toPoints(transactions);
+    const amountPoints = series.data?.amount ?? [];
+    const transactionPoints = series.data?.transactions ?? [];
     return {
       amountPoints,
       transactionPoints,
@@ -92,37 +124,40 @@ export const PayoutOverview: React.FC = () => {
       transactionValue:
         transactionPoints[transactionPoints.length - 1]?.value ?? 0,
     };
-  }, [amount, transactions]);
+  }, [series.data]);
 
+  const currency = series.data?.currency ?? "NGN";
+  const formatValue = (value: number) =>
+    metric === "transactions"
+      ? Math.round(value).toLocaleString("en-US")
+      : formatMoney(value, currency, true);
+
+  const todaySecs = startOfDay(new Date());
   const formatTime = (time: number) => {
     const label = new Date(time * 1000).toLocaleDateString("en-US", {
       month: "short",
       day: "numeric",
-      timeZone: "UTC",
     });
-    if (Math.abs(time - chartEndSecs) < DAY_SECS / 2) return `${label} (Today)`;
+    if (Math.abs(time - todaySecs) < DAY_SECS / 2) return `${label} (Today)`;
     return label;
   };
 
-  const handleDownload = () => {
-    const rows = [
-      ["Date", "Amount sent (N)", "Transactions (N)"],
-      ...amount.map((value, index) => [
-        new Date((chartEndSecs - (amount.length - 1 - index) * DAY_SECS) * 1000)
-          .toISOString()
-          .slice(0, 10),
-        String(Math.round(value * 1_000_000)),
-        String(Math.round(transactions[index] * 1_000_000)),
-      ]),
-    ];
-    const csv = rows.map((row) => row.join(",")).join("\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "payout-statement.csv";
-    link.click();
-    URL.revokeObjectURL(url);
+  /** Platform ledger statement (CSV) for the selected range. */
+  const handleDownload = async () => {
+    setDownloading(true);
+    setDownloadError(null);
+    const from = isoDay(daysAgo(range.days - 1));
+    const to = isoDay(new Date());
+    try {
+      downloadText(
+        await getWalletStatement({ from, to }),
+        `wallet-statement-${from}-to-${to}.csv`,
+      );
+    } catch (err) {
+      setDownloadError(errorMessage(err));
+    } finally {
+      setDownloading(false);
+    }
   };
 
   return (
@@ -164,8 +199,13 @@ export const PayoutOverview: React.FC = () => {
             type="button"
             className={styles.statementButton}
             onClick={handleDownload}
+            disabled={downloading}
           >
-            <Download className={styles.toolbarIcon} />
+            {downloading ? (
+              <InlineSpinner />
+            ) : (
+              <Download className={styles.toolbarIcon} />
+            )}
             Download Statement
           </button>
           <button
@@ -183,7 +223,7 @@ export const PayoutOverview: React.FC = () => {
         <div>
           <h2 className={styles.title}>Payouts Overview</h2>
           <p className={styles.subtitle}>
-            Volume and transaction trajectory over the selected period
+            Completed payouts per day over the selected period
           </p>
         </div>
 
@@ -193,13 +233,13 @@ export const PayoutOverview: React.FC = () => {
               className={`${styles.legendItem} ${metric === "transactions" ? styles.legendMuted : ""}`}
             >
               <span className={`${styles.dot} ${styles.dotAmount}`} />
-              Amount sent (N)
+              Amount sent
             </span>
             <span
               className={`${styles.legendItem} ${metric === "amount" ? styles.legendMuted : ""}`}
             >
               <span className={`${styles.dot} ${styles.dotTransactions}`} />
-              Transactions
+              Payouts
             </span>
           </div>
           <div className={styles.toggle} role="group" aria-label="Chart metric">
@@ -229,7 +269,18 @@ export const PayoutOverview: React.FC = () => {
         </div>
       </div>
 
-      <div className={styles.chart}>
+      {downloadError && <ErrorState message={downloadError} compact />}
+      {series.error && (
+        <ErrorState message={series.error} onRetry={series.reload} compact />
+      )}
+      {series.data?.truncated && (
+        <p className={styles.subtitle}>
+          Showing the most recent {PAGE_LIMIT * MAX_PAGES} payouts in this
+          range.
+        </p>
+      )}
+
+      <div className={styles.chart} aria-busy={series.loading}>
         <Liveline
           key={metric ?? "both"}
           data={
@@ -271,7 +322,7 @@ export const PayoutOverview: React.FC = () => {
           momentum={false}
           pulse={false}
           window={range.days * DAY_SECS}
-          formatValue={formatMillions}
+          formatValue={formatValue}
           formatTime={formatTime}
           padding={{ top: 16, right: 16, bottom: 28, left: 8 }}
           style={{ height: 280 }}
@@ -280,6 +331,7 @@ export const PayoutOverview: React.FC = () => {
       <DisbursalDialog
         open={disbursalOpen}
         onClose={() => setDisbursalOpen(false)}
+        onSent={series.reload}
       />
     </section>
   );

@@ -26,7 +26,7 @@ import {
 import { useResource } from "../../lib/hooks/useResource";
 import { humanize, StatusBadge } from "./badges";
 import drawer from "../dashboard/KYCDetailDrawer.module.css";
-import styles from "./Support.mocdule.css";
+import styles from "./Support.module.css";
 
 interface TicketDrawerProps {
         ticketId: string | null;

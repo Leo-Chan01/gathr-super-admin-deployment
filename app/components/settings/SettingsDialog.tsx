@@ -10,10 +10,12 @@ import { errorMessage } from "@/app/lib/api/client";
 import { updateMe, uploadImage } from "@/app/lib/api/profile";
 import { InlineSpinner } from "../common/AsyncState";
 import AccessControl, { type AccessView } from "./AccessControl";
+import CommissionSettings from "./CommissionSettings";
+import InterestsManager from "./InterestsManager";
 import styles from "./SettingsDialog.module.css";
 import { imageSrc } from "../../lib/imageSrc";
 
-type SettingsTab = "general" | "access";
+type SettingsTab = "general" | "access" | "payments" | "interests";
 
 const CHANNELS = [
   { id: "sms", label: "SMS" },
@@ -237,6 +239,26 @@ export const SettingsDialog: React.FC<SettingsDialogProps> = ({
             >
               Access control
             </button>
+            {(
+              [
+                { id: "payments", label: "Payments" },
+                { id: "interests", label: "Interests" },
+              ] as const
+            ).map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className={`${styles.navItem} ${tab === item.id ? styles.navItemActive : ""}`}
+                onClick={() => {
+                  setTab(item.id);
+                  setAccessView("roles");
+                  setMotion("tab");
+                }}
+                aria-current={tab === item.id ? "page" : undefined}
+              >
+                {item.label}
+              </button>
+            ))}
           </nav>
           <button
             type="button"
@@ -261,6 +283,10 @@ export const SettingsDialog: React.FC<SettingsDialogProps> = ({
           <h2 id={titleId} className={styles.heading}>
             {tab === "general" ? (
               "General"
+            ) : tab === "payments" ? (
+              "Payout commission"
+            ) : tab === "interests" ? (
+              "Interests"
             ) : accessView === "new" ? (
               <button
                 type="button"
@@ -425,6 +451,10 @@ export const SettingsDialog: React.FC<SettingsDialogProps> = ({
                 ))}
               </section>
             </>
+          ) : tab === "payments" ? (
+            <CommissionSettings />
+          ) : tab === "interests" ? (
+            <InterestsManager />
           ) : (
             <AccessControl
               view={accessView}

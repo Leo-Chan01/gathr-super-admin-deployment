@@ -16656,6 +16656,12 @@
                                 "properties": {
                                         "status": {
                                                 "$ref": "#/components/schemas/UserStatus"
+                                        },
+                                        "reason": {
+                                                "type": "string",
+                                                "description": "Required when status is SUSPENDED. Included in the restriction email.",
+                                                "minLength": 1,
+                                                "maxLength": 2000
                                         }
                                 },
                                 "required": ["status"]

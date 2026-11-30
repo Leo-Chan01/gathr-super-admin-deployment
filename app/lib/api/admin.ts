@@ -31,10 +31,18 @@ export const listUsers = async (query: UsersQuery, o?: Opts) =>
 export const getUser = (id: string, o?: Opts) =>
   apiRequest<Raw>(`/admin/users/${encodeURIComponent(id)}`, o);
 
-export const updateUserStatus = (id: string, status: UserStatus) =>
+/**
+ * `reason` is required by the backend when suspending, and is included in the
+ * restriction email sent to the user. Omit it when reinstating.
+ */
+export const updateUserStatus = (
+  id: string,
+  status: UserStatus,
+  reason?: string,
+) =>
   apiRequest<Raw>(`/admin/users/${encodeURIComponent(id)}/status`, {
     method: "PATCH",
-    body: { status },
+    body: reason ? { status, reason } : { status },
   });
 
 // KYC

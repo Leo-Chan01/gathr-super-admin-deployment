@@ -104,9 +104,9 @@ export const UserDetail: React.FC<{ id: string }> = ({ id }) => {
     }
   };
 
-  const restrict = async (status: Restriction) => {
+  const restrict = async (status: Restriction, reason: string) => {
     if (!detail) return;
-    await updateUserStatus(detail.id, status);
+    await updateUserStatus(detail.id, status, reason);
     applyStatus(status);
   };
 

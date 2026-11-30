@@ -255,9 +255,9 @@ export const UsersBoard: React.FC = () => {
   };
 
   /** Called by the dialog; errors propagate so the dialog can show them. */
-  const restrict = async (status: Restriction) => {
+  const restrict = async (status: Restriction, reason: string) => {
     if (!restricting) return;
-    await updateUserStatus(restricting.id, status);
+    await updateUserStatus(restricting.id, status, reason);
     patchRow(restricting.id, statusPatch(status));
     stats.reload();
   };

@@ -82,6 +82,65 @@
   color: #1e293b;
 }
 
+.reasonField {
+  width: 100%;
+  margin-top: 16px;
+  text-align: left;
+}
+
+.reasonLabel {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #1e293b;
+}
+
+.reasonInput {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 76px;
+  padding: 10px 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+  color: #1e293b;
+  resize: vertical;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.reasonInput:focus {
+  outline: none;
+  border-color: #94a3b8;
+  box-shadow: 0 0 0 3px rgba(148, 163, 184, 0.25);
+}
+
+.reasonInput:disabled {
+  background: #f8fafc;
+  cursor: progress;
+}
+
+.reasonInputError,
+.reasonInputError:focus {
+  border-color: #e11d48;
+  box-shadow: 0 0 0 3px rgba(225, 29, 72, 0.12);
+}
+
+.reasonHint {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 6px;
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.reasonHintError {
+  color: #e11d48;
+}
+
 .actions {
   width: 100%;
   display: flex;

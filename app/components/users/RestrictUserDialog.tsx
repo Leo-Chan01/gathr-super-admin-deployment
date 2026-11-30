@@ -8,12 +8,15 @@ import styles from "./RestrictUserDialog.module.css";
 
 export type Restriction = "BANNED" | "SUSPENDED";
 
+/** Backend limit on `AdminStatusDto.reason`. */
+const REASON_MAX = 2000;
+
 interface RestrictUserDialogProps {
   /** Name of the user to restrict; `null` hides the dialog. */
   userName: string | null;
   onClose: () => void;
   /** Performs the status change; the dialog closes when it resolves. */
-  onConfirm: (status: Restriction) => Promise<void>;
+  onConfirm: (status: Restriction, reason: string) => Promise<void>;
 }
 
 export const RestrictUserDialog: React.FC<RestrictUserDialogProps> = ({
@@ -39,10 +42,15 @@ const Dialog: React.FC<RestrictUserDialogProps & { userName: string }> = ({
 }) => {
   const [busy, setBusy] = useState<Restriction | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const cancelRef = useRef<HTMLButtonElement>(null);
+  const [reason, setReason] = useState("");
+  const [touched, setTouched] = useState(false);
+  const reasonRef = useRef<HTMLTextAreaElement>(null);
+
+  const trimmed = reason.trim();
+  const reasonMissing = trimmed.length === 0;
 
   useEffect(() => {
-    cancelRef.current?.focus();
+    reasonRef.current?.focus();
   }, []);
 
   useEffect(() => {
@@ -54,16 +62,23 @@ const Dialog: React.FC<RestrictUserDialogProps & { userName: string }> = ({
   }, [busy, onClose]);
 
   const confirm = async (status: Restriction) => {
+    if (reasonMissing) {
+      setTouched(true);
+      reasonRef.current?.focus();
+      return;
+    }
     setBusy(status);
     setError(null);
     try {
-      await onConfirm(status);
+      await onConfirm(status, trimmed);
       onClose();
     } catch (err) {
       setError(errorMessage(err));
       setBusy(null);
     }
   };
+
+  const showReasonError = touched && reasonMissing;
 
   return (
     <div className={styles.overlay} onClick={() => !busy && onClose()}>
@@ -97,6 +112,36 @@ const Dialog: React.FC<RestrictUserDialogProps & { userName: string }> = ({
           </li>
         </ul>
 
+        <div className={styles.reasonField}>
+          <label htmlFor="restrict-reason" className={styles.reasonLabel}>
+            Reason
+          </label>
+          <textarea
+            id="restrict-reason"
+            ref={reasonRef}
+            className={`${styles.reasonInput} ${showReasonError ? styles.reasonInputError : ""}`}
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+            onBlur={() => setTouched(true)}
+            maxLength={REASON_MAX}
+            rows={3}
+            placeholder="e.g. Repeated reports of fraudulent fundraising campaigns"
+            disabled={busy !== null}
+            aria-invalid={showReasonError}
+            aria-describedby="restrict-reason-hint"
+          />
+          <div id="restrict-reason-hint" className={styles.reasonHint}>
+            <span className={showReasonError ? styles.reasonHintError : ""}>
+              {showReasonError
+                ? "Add a reason before banning or suspending."
+                : "This is included in the email sent to the user."}
+            </span>
+            <span>
+              {reason.length}/{REASON_MAX}
+            </span>
+          </div>
+        </div>
+
         {error && <ErrorState message={error} compact />}
 
         <div className={styles.actions}>
@@ -118,7 +163,6 @@ const Dialog: React.FC<RestrictUserDialogProps & { userName: string }> = ({
           </button>
         </div>
         <button
-          ref={cancelRef}
           type="button"
           className={styles.cancel}
           onClick={onClose}

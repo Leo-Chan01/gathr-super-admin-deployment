@@ -178,7 +178,7 @@
                 },
                 "/api/v1/auth/signup/complete-business-profile": {
                         "post": {
-                                "description": "Submit organization details. Upload logo/incorporation document via POST /uploads/image first and pass the returned URLs. Only available for CHARITY and COMPANY account types.",
+                                "description": "Submit organization details or resubmit a REJECTED application using the same request body with corrected details and document URLs. Resubmission resets verification to PENDING and clears the rejection reason. Upload images via POST /uploads/image first. Only available for CHARITY and COMPANY accounts; pending and verified applications cannot be resubmitted.",
                                 "operationId": "AuthController_completeBusinessProfile_v1",
                                 "parameters": [],
                                 "requestBody": {
@@ -4140,7 +4140,7 @@
                                                                         },
                                                                         "folder": {
                                                                                 "type": "string",
-                                                                                "description": "Storage folder (default: impact)",
+                                                                                "description": "Storage folder (default: impact). One of: badge, avatar, banner, business, gathr, impact, community, event, support, general",
                                                                                 "example": "impact"
                                                                         }
                                                                 }
@@ -10590,7 +10590,7 @@
                                                 }
                                         }
                                 },
-                                "summary": "Verify a donation payment with its provider",
+                                "summary": "Verify the stored payment with its provider and return donation status",
                                 "tags": ["Donations"]
                         }
                 },
@@ -12261,9 +12261,7 @@
                                                 "multipart/form-data": {
                                                         "schema": {
                                                                 "type": "object",
-                                                                "required": [
-                                                                        "file"
-                                                                ],
+                                                                "required": ["file"],
                                                                 "properties": {
                                                                         "file": {
                                                                                 "type": "string",
@@ -12314,6 +12312,644 @@
                                 ],
                                 "summary": "Rewrite stored media URLs from one S3 public host to another without touching the uploaded files",
                                 "tags": ["Admin media migration"]
+                        }
+                },
+                "/api/v1/badges": {
+                        "get": {
+                                "operationId": "BadgesController_catalog_v1",
+                                "parameters": [
+                                        {
+                                                "name": "page",
+                                                "required": false,
+                                                "in": "query",
+                                                "description": "Page number",
+                                                "schema": {
+                                                        "minimum": 1,
+                                                        "default": 1,
+                                                        "type": "number"
+                                                }
+                                        },
+                                        {
+                                                "name": "limit",
+                                                "required": false,
+                                                "in": "query",
+                                                "description": "Number of items per page",
+                                                "schema": {
+                                                        "minimum": 1,
+                                                        "maximum": 100,
+                                                        "default": 10,
+                                                        "type": "number"
+                                                }
+                                        }
+                                ],
+                                "responses": {
+                                        "200": {
+                                                "description": ""
+                                        }
+                                },
+                                "security": [
+                                        {
+                                                "bearer": []
+                                        }
+                                ],
+                                "summary": "List available badges with Naira prices",
+                                "tags": [
+                                        "Badges"
+                                ]
+                        }
+                },
+                "/api/v1/badges/payment-options": {
+                        "get": {
+                                "operationId": "BadgesController_options_v1",
+                                "parameters": [],
+                                "responses": {
+                                        "200": {
+                                                "description": ""
+                                        }
+                                },
+                                "security": [
+                                        {
+                                                "bearer": []
+                                        }
+                                ],
+                                "tags": [
+                                        "Badges"
+                                ]
+                        }
+                },
+                "/api/v1/badges/gifts": {
+                        "post": {
+                                "operationId": "BadgesController_create_v1",
+                                "parameters": [],
+                                "requestBody": {
+                                        "required": true,
+                                        "content": {
+                                                "application/json": {
+                                                        "schema": {
+                                                                "$ref": "#/components/schemas/CreateBadgeGiftDto"
+                                                        }
+                                                }
+                                        }
+                                },
+                                "responses": {
+                                        "201": {
+                                                "description": ""
+                                        }
+                                },
+                                "security": [
+                                        {
+                                                "bearer": []
+                                        }
+                                ],
+                                "summary": "Create a badge gift; payment is required before awarding",
+                                "tags": [
+                                        "Badges"
+                                ]
+                        }
+                },
+                "/api/v1/badges/sent": {
+                        "get": {
+                                "operationId": "BadgesController_sent_v1",
+                                "parameters": [
+                                        {
+                                                "name": "page",
+                                                "required": false,
+                                                "in": "query",
+                                                "description": "Page number",
+                                                "schema": {
+                                                        "minimum": 1,
+                                                        "default": 1,
+                                                        "type": "number"
+                                                }
+                                        },
+                                        {
+                                                "name": "limit",
+                                                "required": false,
+                                                "in": "query",
+                                                "description": "Number of items per page",
+                                                "schema": {
+                                                        "minimum": 1,
+                                                        "maximum": 100,
+                                                        "default": 10,
+                                                        "type": "number"
+                                                }
+                                        }
+                                ],
+                                "responses": {
+                                        "200": {
+                                                "description": ""
+                                        }
+                                },
+                                "security": [
+                                        {
+                                                "bearer": []
+                                        }
+                                ],
+                                "tags": [
+                                        "Badges"
+                                ]
+                        }
+                },
+                "/api/v1/badges/gifts/{id}": {
+                        "get": {
+                                "operationId": "BadgesController_find_v1",
+                                "parameters": [
+                                        {
+                                                "name": "id",
+                                                "required": true,
+                                                "in": "path",
+                                                "schema": {
+                                                        "type": "string"
+                                                }
+                                        }
+                                ],
+                                "responses": {
+                                        "200": {
+                                                "description": ""
+                                        }
+                                },
+                                "security": [
+                                        {
+                                                "bearer": []
+                                        }
+                                ],
+                                "tags": [
+                                        "Badges"
+                                ]
+                        }
+                },
+                "/api/v1/badges/gifts/{id}/payment": {
+                        "post": {
+                                "operationId": "BadgesController_initialize_v1",
+                                "parameters": [
+                                        {
+                                                "name": "id",
+                                                "required": true,
+                                                "in": "path",
+                                                "schema": {
+                                                        "type": "string"
+                                                }
+                                        }
+                                ],
+                                "responses": {
+                                        "201": {
+                                                "description": ""
+                                        }
+                                },
+                                "security": [
+                                        {
+                                                "bearer": []
+                                        }
+                                ],
+                                "tags": [
+                                        "Badges"
+                                ]
+                        }
+                },
+                "/api/v1/badges/gifts/{id}/verify": {
+                        "post": {
+                                "operationId": "BadgesController_verify_v1",
+                                "parameters": [
+                                        {
+                                                "name": "id",
+                                                "required": true,
+                                                "in": "path",
+                                                "schema": {
+                                                        "type": "string"
+                                                }
+                                        }
+                                ],
+                                "responses": {
+                                        "200": {
+                                                "description": ""
+                                        }
+                                },
+                                "security": [
+                                        {
+                                                "bearer": []
+                                        }
+                                ],
+                                "tags": [
+                                        "Badges"
+                                ]
+                        }
+                },
+                "/api/v1/badges/gifts/{id}/pay-wallet": {
+                        "post": {
+                                "operationId": "BadgesController_pay_v1",
+                                "parameters": [
+                                        {
+                                                "name": "id",
+                                                "required": true,
+                                                "in": "path",
+                                                "schema": {
+                                                        "type": "string"
+                                                }
+                                        }
+                                ],
+                                "responses": {
+                                        "200": {
+                                                "description": ""
+                                        }
+                                },
+                                "security": [
+                                        {
+                                                "bearer": []
+                                        }
+                                ],
+                                "tags": [
+                                        "Badges"
+                                ]
+                        }
+                },
+                "/api/v1/badges/me": {
+                        "get": {
+                                "operationId": "BadgesController_mine_v1",
+                                "parameters": [],
+                                "responses": {
+                                        "200": {
+                                                "description": ""
+                                        }
+                                },
+                                "security": [
+                                        {
+                                                "bearer": []
+                                        }
+                                ],
+                                "tags": [
+                                        "Badges"
+                                ]
+                        }
+                },
+                "/api/v1/badges/me/history": {
+                        "get": {
+                                "operationId": "BadgesController_myHistory_v1",
+                                "parameters": [
+                                        {
+                                                "name": "page",
+                                                "required": false,
+                                                "in": "query",
+                                                "description": "Page number",
+                                                "schema": {
+                                                        "minimum": 1,
+                                                        "default": 1,
+                                                        "type": "number"
+                                                }
+                                        },
+                                        {
+                                                "name": "limit",
+                                                "required": false,
+                                                "in": "query",
+                                                "description": "Number of items per page",
+                                                "schema": {
+                                                        "minimum": 1,
+                                                        "maximum": 100,
+                                                        "default": 10,
+                                                        "type": "number"
+                                                }
+                                        }
+                                ],
+                                "responses": {
+                                        "200": {
+                                                "description": ""
+                                        }
+                                },
+                                "security": [
+                                        {
+                                                "bearer": []
+                                        }
+                                ],
+                                "tags": [
+                                        "Badges"
+                                ]
+                        }
+                },
+                "/api/v1/badges/users/{id}": {
+                        "get": {
+                                "operationId": "BadgesController_profile_v1",
+                                "parameters": [
+                                        {
+                                                "name": "id",
+                                                "required": true,
+                                                "in": "path",
+                                                "schema": {
+                                                        "type": "string"
+                                                }
+                                        }
+                                ],
+                                "responses": {
+                                        "200": {
+                                                "description": ""
+                                        }
+                                },
+                                "security": [
+                                        {
+                                                "bearer": []
+                                        }
+                                ],
+                                "summary": "Profile badges and statistics",
+                                "tags": [
+                                        "Badges"
+                                ]
+                        }
+                },
+                "/api/v1/badges/users/{id}/history": {
+                        "get": {
+                                "operationId": "BadgesController_history_v1",
+                                "parameters": [
+                                        {
+                                                "name": "id",
+                                                "required": true,
+                                                "in": "path",
+                                                "schema": {
+                                                        "type": "string"
+                                                }
+                                        },
+                                        {
+                                                "name": "page",
+                                                "required": false,
+                                                "in": "query",
+                                                "description": "Page number",
+                                                "schema": {
+                                                        "minimum": 1,
+                                                        "default": 1,
+                                                        "type": "number"
+                                                }
+                                        },
+                                        {
+                                                "name": "limit",
+                                                "required": false,
+                                                "in": "query",
+                                                "description": "Number of items per page",
+                                                "schema": {
+                                                        "minimum": 1,
+                                                        "maximum": 100,
+                                                        "default": 10,
+                                                        "type": "number"
+                                                }
+                                        }
+                                ],
+                                "responses": {
+                                        "200": {
+                                                "description": ""
+                                        }
+                                },
+                                "security": [
+                                        {
+                                                "bearer": []
+                                        }
+                                ],
+                                "tags": [
+                                        "Badges"
+                                ]
+                        }
+                },
+                "/api/v1/badges/posts/{id}": {
+                        "get": {
+                                "operationId": "BadgesController_post_v1",
+                                "parameters": [
+                                        {
+                                                "name": "id",
+                                                "required": true,
+                                                "in": "path",
+                                                "schema": {
+                                                        "type": "string"
+                                                }
+                                        },
+                                        {
+                                                "name": "entityType",
+                                                "required": true,
+                                                "in": "query",
+                                                "schema": {
+                                                        "type": "string",
+                                                        "enum": [
+                                                                "IMPACT_POST",
+                                                                "GATHR",
+                                                                "EVENT",
+                                                                "COMMUNITY_POST"
+                                                        ],
+                                                        "title": "BadgeEntityType"
+                                                }
+                                        }
+                                ],
+                                "responses": {
+                                        "200": {
+                                                "description": ""
+                                        }
+                                },
+                                "security": [
+                                        {
+                                                "bearer": []
+                                        }
+                                ],
+                                "tags": [
+                                        "Badges"
+                                ]
+                        }
+                },
+                "/api/v1/admin/badges/image": {
+                        "post": {
+                                "operationId": "AdminBadgesController_image_v1",
+                                "parameters": [],
+                                "requestBody": {
+                                        "required": true,
+                                        "content": {
+                                                "multipart/form-data": {
+                                                        "schema": {
+                                                                "type": "object",
+                                                                "required": [
+                                                                        "file"
+                                                                ],
+                                                                "properties": {
+                                                                        "file": {
+                                                                                "type": "string",
+                                                                                "format": "binary"
+                                                                        }
+                                                                }
+                                                        }
+                                                }
+                                        }
+                                },
+                                "responses": {
+                                        "201": {
+                                                "description": ""
+                                        }
+                                },
+                                "security": [
+                                        {
+                                                "bearer": []
+                                        }
+                                ],
+                                "summary": "Upload badge artwork, then use its URL to create or edit a badge",
+                                "tags": [
+                                        "Admin Badges"
+                                ]
+                        }
+                },
+                "/api/v1/admin/badges": {
+                        "get": {
+                                "operationId": "AdminBadgesController_list_v1",
+                                "parameters": [
+                                        {
+                                                "name": "page",
+                                                "required": false,
+                                                "in": "query",
+                                                "description": "Page number",
+                                                "schema": {
+                                                        "minimum": 1,
+                                                        "default": 1,
+                                                        "type": "number"
+                                                }
+                                        },
+                                        {
+                                                "name": "limit",
+                                                "required": false,
+                                                "in": "query",
+                                                "description": "Number of items per page",
+                                                "schema": {
+                                                        "minimum": 1,
+                                                        "maximum": 100,
+                                                        "default": 10,
+                                                        "type": "number"
+                                                }
+                                        }
+                                ],
+                                "responses": {
+                                        "200": {
+                                                "description": ""
+                                        }
+                                },
+                                "security": [
+                                        {
+                                                "bearer": []
+                                        }
+                                ],
+                                "tags": [
+                                        "Admin Badges"
+                                ]
+                        },
+                        "post": {
+                                "operationId": "AdminBadgesController_create_v1",
+                                "parameters": [],
+                                "requestBody": {
+                                        "required": true,
+                                        "content": {
+                                                "application/json": {
+                                                        "schema": {
+                                                                "$ref": "#/components/schemas/CreateBadgeDto"
+                                                        }
+                                                }
+                                        }
+                                },
+                                "responses": {
+                                        "201": {
+                                                "description": ""
+                                        }
+                                },
+                                "security": [
+                                        {
+                                                "bearer": []
+                                        }
+                                ],
+                                "tags": [
+                                        "Admin Badges"
+                                ]
+                        }
+                },
+                "/api/v1/admin/badges/{id}": {
+                        "patch": {
+                                "operationId": "AdminBadgesController_update_v1",
+                                "parameters": [
+                                        {
+                                                "name": "id",
+                                                "required": true,
+                                                "in": "path",
+                                                "schema": {
+                                                        "type": "string"
+                                                }
+                                        }
+                                ],
+                                "requestBody": {
+                                        "required": true,
+                                        "content": {
+                                                "application/json": {
+                                                        "schema": {
+                                                                "$ref": "#/components/schemas/UpdateBadgeDto"
+                                                        }
+                                                }
+                                        }
+                                },
+                                "responses": {
+                                        "200": {
+                                                "description": ""
+                                        }
+                                },
+                                "security": [
+                                        {
+                                                "bearer": []
+                                        }
+                                ],
+                                "tags": [
+                                        "Admin Badges"
+                                ]
+                        },
+                        "delete": {
+                                "operationId": "AdminBadgesController_remove_v1",
+                                "parameters": [
+                                        {
+                                                "name": "id",
+                                                "required": true,
+                                                "in": "path",
+                                                "schema": {
+                                                        "type": "string"
+                                                }
+                                        }
+                                ],
+                                "responses": {
+                                        "200": {
+                                                "description": ""
+                                        }
+                                },
+                                "security": [
+                                        {
+                                                "bearer": []
+                                        }
+                                ],
+                                "summary": "Deactivate a badge while preserving gift history",
+                                "tags": [
+                                        "Admin Badges"
+                                ]
+                        }
+                },
+                "/api/v1/admin/gathr/{id}/reset-financial": {
+                        "post": {
+                                "description": "Resets currentAmount and donorCount to zero and marks completed donations REVERSED. Preserves donation records, wallet balances, goal, and post status. Does not issue refunds. New payments continue to increase the totals.",
+                                "operationId": "AdminController_resetFinancialRequest_v1",
+                                "parameters": [
+                                        {
+                                                "name": "id",
+                                                "required": true,
+                                                "in": "path",
+                                                "description": "Financial request Gathr ID",
+                                                "schema": {
+                                                        "type": "string"
+                                                }
+                                        }
+                                ],
+                                "responses": {
+                                        "201": {
+                                                "description": ""
+                                        }
+                                },
+                                "security": [
+                                        {
+                                                "bearer": []
+                                        }
+                                ],
+                                "summary": "Reset financial request fundraising totals for testing",
+                                "tags": [
+                                        "Admin"
+                                ]
                         }
                 }
         },
@@ -13390,13 +14026,7 @@
                                                 "$ref": "#/components/schemas/GathrDonorUserDto"
                                         }
                                 },
-                                "required": [
-                                        "id",
-                                        "amount",
-                                        "currency",
-                                        "anonymous",
-                                        "createdAt"
-                                ]
+                                "required": ["id", "amount", "currency", "anonymous", "createdAt"]
                         },
                         "GathrDonorListResponseDto": {
                                 "type": "object",
@@ -16744,10 +17374,7 @@
                                         },
                                         "feeBearer": {
                                                 "type": "string",
-                                                "enum": [
-                                                        "RECIPIENT",
-                                                        "PLATFORM"
-                                                ],
+                                                "enum": ["RECIPIENT", "PLATFORM"],
                                                 "title": "Feebearer"
                                         }
                                 },
@@ -16804,6 +17431,96 @@
                                         }
                                 },
                                 "required": ["oldBase", "newBase"]
+                        },
+                        "CreateBadgeGiftDto": {
+                                "type": "object",
+                                "properties": {
+                                        "badgeId": {
+                                                "type": "string"
+                                        },
+                                        "entityId": {
+                                                "type": "string"
+                                        },
+                                        "entityType": {
+                                                "type": "string",
+                                                "enum": [
+                                                        "IMPACT_POST",
+                                                        "GATHR",
+                                                        "EVENT",
+                                                        "COMMUNITY_POST"
+                                                ],
+                                                "title": "BadgeEntityType"
+                                        },
+                                        "quantity": {
+                                                "type": "number",
+                                                "minimum": 1,
+                                                "maximum": 1000000
+                                        },
+                                        "paymentProvider": {
+                                                "type": "string",
+                                                "enum": [
+                                                        "WALLET",
+                                                        "PAYSTACK",
+                                                        "STRIPE"
+                                                ],
+                                                "title": "BadgePaymentProvider"
+                                        },
+                                        "idempotencyKey": {
+                                                "type": "string",
+                                                "description": "Unique per sender and purchase; reuse when retrying"
+                                        }
+                                },
+                                "required": [
+                                        "badgeId",
+                                        "entityId",
+                                        "entityType",
+                                        "quantity",
+                                        "paymentProvider",
+                                        "idempotencyKey"
+                                ]
+                        },
+                        "CreateBadgeDto": {
+                                "type": "object",
+                                "properties": {
+                                        "name": {
+                                                "type": "string"
+                                        },
+                                        "imageUrl": {
+                                                "type": "string"
+                                        },
+                                        "worth": {
+                                                "type": "number",
+                                                "description": "Price per badge in Naira",
+                                                "minimum": 0.01
+                                        },
+                                        "isActive": {
+                                                "type": "boolean"
+                                        }
+                                },
+                                "required": [
+                                        "name",
+                                        "imageUrl",
+                                        "worth"
+                                ]
+                        },
+                        "UpdateBadgeDto": {
+                                "type": "object",
+                                "properties": {
+                                        "name": {
+                                                "type": "string"
+                                        },
+                                        "imageUrl": {
+                                                "type": "string"
+                                        },
+                                        "worth": {
+                                                "type": "number",
+                                                "description": "Price per badge in Naira",
+                                                "minimum": 0.01
+                                        },
+                                        "isActive": {
+                                                "type": "boolean"
+                                        }
+                                }
                         }
                 }
         }
